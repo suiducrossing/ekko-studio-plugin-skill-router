@@ -1,0 +1,579 @@
+{
+  "schemaVersion": 1,
+  "description": "Skill Router plugin contracts: multi-agent skill scanning, 3-tier classification, safe symlink reconciliation, batch scope updates, MCP tools, chat commands, and global storage.",
+  "models": {
+    "empty": {
+      "type": "null",
+      "description": "Empty input; host passes null when RPC input is omitted."
+    },
+    "okResult": {
+      "type": "object",
+      "description": "Generic success confirmation.",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Always true on success.",
+          "enum": [true]
+        }
+      },
+      "required": ["ok"],
+      "additionalProperties": false
+    },
+    "scope": {
+      "type": "string",
+      "description": "Target skill scope across supported agents.",
+      "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"]
+    },
+    "autoMode": {
+      "type": "string",
+      "description": "Auto-sync policy for newly discovered skills.",
+      "enum": ["auto_high_confidence", "review_all"]
+    },
+    "modelRef": {
+      "type": "object",
+      "description": "Studio model reference returned by ctx.ui.selectModel (no credentials).",
+      "properties": {
+        "provider": { "type": "string", "description": "Provider identifier.", "minLength": 1, "maxLength": 200 },
+        "model": { "type": "string", "description": "Model name or catalog ID.", "minLength": 1, "maxLength": 300 },
+        "profile": { "type": "string", "description": "Studio profile name.", "maxLength": 200 },
+        "apiMode": { "type": "string", "description": "Optional API protocol mode.", "maxLength": 100 }
+      },
+      "required": ["provider", "model"],
+      "additionalProperties": false
+    },
+    "ruleEntry": {
+      "type": "object",
+      "description": "Deterministic local routing rule.",
+      "properties": {
+        "id": { "type": "string", "description": "Unique rule ID.", "minLength": 1, "maxLength": 100 },
+        "pattern": { "type": "string", "description": "Case-insensitive regex string.", "minLength": 1, "maxLength": 300 },
+        "target": { "type": "string", "description": "Field to match against.", "enum": ["name", "path", "content"] },
+        "scope": { "type": "string", "description": "Scope assigned when matched.", "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"] },
+        "enabled": { "type": "boolean", "description": "Whether rule is active." },
+        "note": { "type": "string", "description": "Optional note.", "maxLength": 300 }
+      },
+      "required": ["id", "pattern", "target", "scope", "enabled"],
+      "additionalProperties": false
+    },
+    "routerConfig": {
+      "type": "object",
+      "description": "Global Skill Router configuration.",
+      "properties": {
+        "autoMode": { "type": "string", "description": "Auto-sync policy.", "enum": ["auto_high_confidence", "review_all"] },
+        "confidenceThreshold": { "type": "number", "description": "Minimum LLM confidence for auto-apply (0.5-1.0).", "minimum": 0.5, "maximum": 1 },
+        "enableLlm": { "type": "boolean", "description": "Enable optional Studio LLM fallback classifier." },
+        "scanIntervalMinutes": { "type": "integer", "description": "Background scan interval in minutes.", "minimum": 1, "maximum": 1440 },
+        "debounceMs": { "type": "integer", "description": "Debounce delay in ms after chat.run.completed.", "minimum": 500, "maximum": 60000 },
+        "enabledAgents": {
+          "type": "array",
+          "description": "Explicitly enabled agents; empty array means auto-detect installed agents.",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "description": "Agent key.",
+            "enum": ["hermes", "agy", "codex", "claude", "cursor", "opencode"]
+          }
+        },
+        "classifierModel": {
+          "type": "object",
+          "description": "Optional Studio model reference for classification.",
+          "properties": {
+            "provider": { "type": "string", "description": "Provider ID.", "minLength": 1, "maxLength": 200 },
+            "model": { "type": "string", "description": "Model ID.", "minLength": 1, "maxLength": 300 },
+            "profile": { "type": "string", "description": "Profile name.", "maxLength": 200 },
+            "apiMode": { "type": "string", "description": "Protocol mode.", "maxLength": 100 }
+          },
+          "required": ["provider", "model"],
+          "additionalProperties": false
+        },
+        "rules": {
+          "type": "array",
+          "description": "Ordered deterministic routing rules.",
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "description": "Single routing rule.",
+            "properties": {
+              "id": { "type": "string", "description": "Rule ID.", "minLength": 1, "maxLength": 100 },
+              "pattern": { "type": "string", "description": "Regex pattern.", "minLength": 1, "maxLength": 300 },
+              "target": { "type": "string", "description": "Target field.", "enum": ["name", "path", "content"] },
+              "scope": { "type": "string", "description": "Target scope.", "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"] },
+              "enabled": { "type": "boolean", "description": "Whether enabled." },
+              "note": { "type": "string", "description": "Rule note.", "maxLength": 300 }
+            },
+            "required": ["id", "pattern", "target", "scope", "enabled"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["autoMode", "confidenceThreshold", "enableLlm", "scanIntervalMinutes", "debounceMs", "enabledAgents", "rules"],
+      "additionalProperties": false
+    },
+    "skillLinkState": {
+      "type": "object",
+      "description": "Presence state of a skill across all supported skill roots.",
+      "properties": {
+        "hermes": { "type": "string", "description": "State in Hermes skills root.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+        "agents": { "type": "string", "description": "State in ~/.agents/skills.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+        "agy": { "type": "string", "description": "State in Antigravity skills root.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+        "codex": { "type": "string", "description": "State in Codex skills root.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+        "claude": { "type": "string", "description": "State in Claude Code skills root.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+        "cursor": { "type": "string", "description": "State in Cursor skills root.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+        "opencode": { "type": "string", "description": "State in OpenCode skills root.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] }
+      },
+      "required": ["hermes", "agents", "agy", "codex", "claude", "cursor", "opencode"],
+      "additionalProperties": false
+    },
+    "skillItem": {
+      "type": "object",
+      "description": "Scanned skill item with classification and symlink health.",
+      "properties": {
+        "name": { "type": "string", "description": "Canonical skill directory name.", "minLength": 1, "maxLength": 200 },
+        "sourcePath": { "type": "string", "description": "Absolute canonical source directory path.", "maxLength": 1000 },
+        "sourceRoot": { "type": "string", "description": "Root where canonical source resides.", "enum": ["hermes", "agents", "agy", "codex", "claude", "cursor", "opencode", "external", "missing"] },
+        "relativePath": { "type": "string", "description": "Relative path under source root.", "maxLength": 500 },
+        "description": { "type": "string", "description": "Summary extracted from SKILL.md.", "maxLength": 1000 },
+        "contentHash": { "type": "string", "description": "SHA-256 hex digest of SKILL.md.", "maxLength": 128 },
+        "effectiveScope": { "type": "string", "description": "Effective or suggested scope.", "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"] },
+        "classificationSource": { "type": "string", "description": "Origin of classification.", "enum": ["manual", "frontmatter", "baseline", "rule", "llm", "unclassified"] },
+        "confidence": { "type": "number", "description": "Classification confidence (0-1).", "minimum": 0, "maximum": 1 },
+        "reason": { "type": "string", "description": "Human-readable classification reason.", "maxLength": 1000 },
+        "status": { "type": "string", "description": "Sync health state.", "enum": ["synced", "drift", "pending", "broken", "conflict"] },
+        "links": {
+          "type": "object",
+          "description": "Link status across all supported roots.",
+          "properties": {
+            "hermes": { "type": "string", "description": "Hermes link state.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+            "agents": { "type": "string", "description": "Shared link state.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+            "agy": { "type": "string", "description": "Antigravity link state.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+            "codex": { "type": "string", "description": "Codex link state.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+            "claude": { "type": "string", "description": "Claude Code link state.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+            "cursor": { "type": "string", "description": "Cursor link state.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+            "opencode": { "type": "string", "description": "OpenCode link state.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] }
+          },
+          "required": ["hermes", "agents", "agy", "codex", "claude", "cursor", "opencode"],
+          "additionalProperties": false
+        },
+        "brokenLinkPath": { "type": "string", "description": "Path of broken symlink if detected.", "maxLength": 1000 },
+        "brokenTarget": { "type": "string", "description": "Target of broken symlink if detected.", "maxLength": 1000 },
+        "updatedAt": { "type": "integer", "description": "Last updated Unix ms timestamp.", "minimum": 0 },
+        "bundled": { "type": "boolean", "description": "Whether this is an official Hermes/Studio built-in skill." }
+      },
+      "required": ["name", "sourcePath", "sourceRoot", "relativePath", "description", "contentHash", "effectiveScope", "classificationSource", "confidence", "reason", "status", "links", "updatedAt", "bundled"],
+      "additionalProperties": false
+    },
+    "plannedAction": {
+      "type": "object",
+      "description": "Single planned or applied symlink action.",
+      "properties": {
+        "op": { "type": "string", "description": "Operation type.", "enum": ["create_symlink", "repair_symlink", "remove_symlink", "skip_conflict"] },
+        "skillName": { "type": "string", "description": "Skill name.", "minLength": 1, "maxLength": 200 },
+        "linkPath": { "type": "string", "description": "Absolute symlink path.", "minLength": 1, "maxLength": 1000 },
+        "targetPath": { "type": "string", "description": "Absolute target path.", "maxLength": 1000 },
+        "reason": { "type": "string", "description": "Reason for operation.", "maxLength": 500 }
+      },
+      "required": ["op", "skillName", "linkPath", "targetPath", "reason"],
+      "additionalProperties": false
+    },
+    "reconcileReport": {
+      "type": "object",
+      "description": "Report from a scan or reconcile run.",
+      "properties": {
+        "dryRun": { "type": "boolean", "description": "True when disk was not modified." },
+        "initializedBaseline": { "type": "boolean", "description": "Whether baseline initialization is complete." },
+        "timestamp": { "type": "integer", "description": "Completion Unix ms timestamp.", "minimum": 0 },
+        "scannedCount": { "type": "integer", "description": "Total skills scanned.", "minimum": 0 },
+        "newCount": { "type": "integer", "description": "Newly discovered skills.", "minimum": 0 },
+        "pendingCount": { "type": "integer", "description": "Skills waiting in review queue.", "minimum": 0 },
+        "brokenCount": { "type": "integer", "description": "Broken symlinks detected.", "minimum": 0 },
+        "conflictCount": { "type": "integer", "description": "Unmanaged conflicts detected.", "minimum": 0 },
+        "appliedCount": { "type": "integer", "description": "Actual filesystem mutations applied.", "minimum": 0 },
+        "actions": {
+          "type": "array",
+          "description": "Planned or applied symlink operations.",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "description": "Single symlink action.",
+            "properties": {
+              "op": { "type": "string", "description": "Operation type.", "enum": ["create_symlink", "repair_symlink", "remove_symlink", "skip_conflict"] },
+              "skillName": { "type": "string", "description": "Skill name.", "minLength": 1, "maxLength": 200 },
+              "linkPath": { "type": "string", "description": "Symlink path.", "minLength": 1, "maxLength": 1000 },
+              "targetPath": { "type": "string", "description": "Target path.", "maxLength": 1000 },
+              "reason": { "type": "string", "description": "Reason.", "maxLength": 500 }
+            },
+            "required": ["op", "skillName", "linkPath", "targetPath", "reason"],
+            "additionalProperties": false
+          }
+        },
+        "errors": {
+          "type": "array",
+          "description": "Non-fatal errors encountered.",
+          "maxItems": 200,
+          "items": { "type": "string", "description": "Error message.", "maxLength": 1000 }
+        }
+      },
+      "required": ["dryRun", "initializedBaseline", "timestamp", "scannedCount", "newCount", "pendingCount", "brokenCount", "conflictCount", "appliedCount", "actions", "errors"],
+      "additionalProperties": false
+    },
+    "routerState": {
+      "type": "object",
+      "description": "Persisted Skill Router global state (schema v1).",
+      "properties": {
+        "initialized": { "type": "boolean", "description": "Whether initial baseline is finalized." },
+        "overrides": { "type": "object", "description": "Per-skill scope records.", "properties": {}, "required": [], "additionalProperties": true },
+        "pending": { "type": "object", "description": "Pending review items.", "properties": {}, "required": [], "additionalProperties": true },
+        "llmCache": { "type": "object", "description": "SHA-256 keyed LLM classification cache.", "properties": {}, "required": [], "additionalProperties": true },
+        "managedLinks": {
+          "type": "array",
+          "description": "Absolute paths of symlinks managed by this plugin.",
+          "maxItems": 5000,
+          "items": { "type": "string", "description": "Managed symlink path.", "minLength": 1, "maxLength": 1000 }
+        },
+        "recentLogs": {
+          "type": "array",
+          "description": "Last 50 audit log entries.",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "description": "Single audit log entry.",
+            "properties": {
+              "timestamp": { "type": "integer", "description": "Unix ms timestamp.", "minimum": 0 },
+              "level": { "type": "string", "description": "Log level.", "enum": ["info", "warn", "error"] },
+              "message": { "type": "string", "description": "Log text.", "maxLength": 1000 }
+            },
+            "required": ["timestamp", "level", "message"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["initialized", "overrides", "pending", "llmCache", "managedLinks", "recentLogs"],
+      "additionalProperties": false
+    },
+    "dashboardSnapshot": {
+      "type": "object",
+      "description": "Full dashboard snapshot for the Studio page.",
+      "properties": {
+        "profile": { "type": "string", "description": "Active Studio/Hermes profile name.", "minLength": 1, "maxLength": 100 },
+        "initialized": { "type": "boolean", "description": "Whether baseline is initialized." },
+        "activeAgents": {
+          "type": "array",
+          "description": "Active agent keys displayed in the matrix (auto-detected or user-configured).",
+          "maxItems": 20,
+          "items": { "type": "string", "description": "Active agent key.", "enum": ["hermes", "agy", "codex", "claude", "cursor", "opencode"] }
+        },
+        "config": {
+          "type": "object",
+          "description": "Effective global configuration.",
+          "properties": {
+            "autoMode": { "type": "string", "description": "Auto-sync policy.", "enum": ["auto_high_confidence", "review_all"] },
+            "confidenceThreshold": { "type": "number", "description": "LLM threshold.", "minimum": 0.5, "maximum": 1 },
+            "enableLlm": { "type": "boolean", "description": "LLM enabled flag." },
+            "scanIntervalMinutes": { "type": "integer", "description": "Scan interval.", "minimum": 1, "maximum": 1440 },
+            "debounceMs": { "type": "integer", "description": "Event debounce.", "minimum": 500, "maximum": 60000 },
+            "enabledAgents": {
+              "type": "array",
+              "description": "Explicitly enabled agents.",
+              "maxItems": 20,
+              "items": { "type": "string", "description": "Agent key.", "enum": ["hermes", "agy", "codex", "claude", "cursor", "opencode"] }
+            },
+            "classifierModel": {
+              "type": "object",
+              "description": "Configured Studio model reference.",
+              "properties": {
+                "provider": { "type": "string", "description": "Provider ID.", "minLength": 1, "maxLength": 200 },
+                "model": { "type": "string", "description": "Model ID.", "minLength": 1, "maxLength": 300 },
+                "profile": { "type": "string", "description": "Profile.", "maxLength": 200 },
+                "apiMode": { "type": "string", "description": "Protocol mode.", "maxLength": 100 }
+              },
+              "required": ["provider", "model"],
+              "additionalProperties": false
+            },
+            "rules": {
+              "type": "array",
+              "description": "Local routing rules.",
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "description": "Single rule.",
+                "properties": {
+                  "id": { "type": "string", "description": "Rule ID.", "minLength": 1, "maxLength": 100 },
+                  "pattern": { "type": "string", "description": "Regex.", "minLength": 1, "maxLength": 300 },
+                  "target": { "type": "string", "description": "Target.", "enum": ["name", "path", "content"] },
+                  "scope": { "type": "string", "description": "Scope.", "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"] },
+                  "enabled": { "type": "boolean", "description": "Enabled." },
+                  "note": { "type": "string", "description": "Note.", "maxLength": 300 }
+                },
+                "required": ["id", "pattern", "target", "scope", "enabled"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["autoMode", "confidenceThreshold", "enableLlm", "scanIntervalMinutes", "debounceMs", "enabledAgents", "rules"],
+          "additionalProperties": false
+        },
+        "roots": {
+          "type": "object",
+          "description": "Resolved absolute paths of all managed skill roots.",
+          "properties": {
+            "hermes": { "type": "string", "description": "Hermes skills root.", "maxLength": 1000 },
+            "agents": { "type": "string", "description": "Shared ~/.agents/skills root.", "maxLength": 1000 },
+            "agy": { "type": "string", "description": "Antigravity skills root.", "maxLength": 1000 },
+            "codex": { "type": "string", "description": "Codex skills root.", "maxLength": 1000 },
+            "claude": { "type": "string", "description": "Claude Code skills root.", "maxLength": 1000 },
+            "cursor": { "type": "string", "description": "Cursor skills root.", "maxLength": 1000 },
+            "opencode": { "type": "string", "description": "OpenCode skills root.", "maxLength": 1000 }
+          },
+          "required": ["hermes", "agents", "agy", "codex", "claude", "cursor", "opencode"],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "object",
+          "description": "Counts by scope and health status.",
+          "properties": {
+            "total": { "type": "integer", "description": "Total skills.", "minimum": 0 },
+            "shared": { "type": "integer", "description": "Shared skills.", "minimum": 0 },
+            "hermes": { "type": "integer", "description": "Hermes-only skills.", "minimum": 0 },
+            "agy": { "type": "integer", "description": "Antigravity-only skills.", "minimum": 0 },
+            "codex": { "type": "integer", "description": "Codex-only skills.", "minimum": 0 },
+            "claude": { "type": "integer", "description": "Claude Code-only skills.", "minimum": 0 },
+            "cursor": { "type": "integer", "description": "Cursor-only skills.", "minimum": 0 },
+            "opencode": { "type": "integer", "description": "OpenCode-only skills.", "minimum": 0 },
+            "ignore": { "type": "integer", "description": "Ignored skills.", "minimum": 0 },
+            "pending": { "type": "integer", "description": "Pending review.", "minimum": 0 },
+            "drift": { "type": "integer", "description": "Drift count.", "minimum": 0 },
+            "broken": { "type": "integer", "description": "Broken links.", "minimum": 0 },
+            "conflict": { "type": "integer", "description": "Conflicts.", "minimum": 0 },
+            "bundledHidden": { "type": "integer", "description": "Hidden official Hermes/Studio built-in skills.", "minimum": 0 }
+          },
+          "required": ["total", "shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore", "pending", "drift", "broken", "conflict", "bundledHidden"],
+          "additionalProperties": false
+        },
+        "skills": {
+          "type": "array",
+          "description": "All scanned skills.",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "description": "Skill item.",
+            "properties": {
+              "name": { "type": "string", "description": "Skill name.", "minLength": 1, "maxLength": 200 },
+              "sourcePath": { "type": "string", "description": "Source path.", "maxLength": 1000 },
+              "sourceRoot": { "type": "string", "description": "Source root.", "enum": ["hermes", "agents", "agy", "codex", "claude", "cursor", "opencode", "external", "missing"] },
+              "relativePath": { "type": "string", "description": "Relative path.", "maxLength": 500 },
+              "description": { "type": "string", "description": "Description.", "maxLength": 1000 },
+              "contentHash": { "type": "string", "description": "SHA-256.", "maxLength": 128 },
+              "effectiveScope": { "type": "string", "description": "Scope.", "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"] },
+              "classificationSource": { "type": "string", "description": "Origin.", "enum": ["manual", "frontmatter", "baseline", "rule", "llm", "unclassified"] },
+              "confidence": { "type": "number", "description": "Confidence.", "minimum": 0, "maximum": 1 },
+              "reason": { "type": "string", "description": "Reason.", "maxLength": 1000 },
+              "status": { "type": "string", "description": "Status.", "enum": ["synced", "drift", "pending", "broken", "conflict"] },
+              "links": {
+                "type": "object",
+                "description": "Root link states.",
+                "properties": {
+                  "hermes": { "type": "string", "description": "Hermes.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+                  "agents": { "type": "string", "description": "Shared.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+                  "agy": { "type": "string", "description": "AGY.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+                  "codex": { "type": "string", "description": "Codex.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+                  "claude": { "type": "string", "description": "Claude.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+                  "cursor": { "type": "string", "description": "Cursor.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] },
+                  "opencode": { "type": "string", "description": "OpenCode.", "enum": ["none", "physical", "symlink_ok", "symlink_broken", "symlink_other", "conflict"] }
+                },
+                "required": ["hermes", "agents", "agy", "codex", "claude", "cursor", "opencode"],
+                "additionalProperties": false
+              },
+              "brokenLinkPath": { "type": "string", "description": "Broken link path.", "maxLength": 1000 },
+              "brokenTarget": { "type": "string", "description": "Broken target.", "maxLength": 1000 },
+              "updatedAt": { "type": "integer", "description": "Updated timestamp.", "minimum": 0 },
+              "bundled": { "type": "boolean", "description": "Built-in flag." }
+            },
+            "required": ["name", "sourcePath", "sourceRoot", "relativePath", "description", "contentHash", "effectiveScope", "classificationSource", "confidence", "reason", "status", "links", "updatedAt", "bundled"],
+            "additionalProperties": false
+          }
+        },
+        "previewActions": {
+          "type": "array",
+          "description": "Preview of pending symlink actions.",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "description": "Single preview action.",
+            "properties": {
+              "op": { "type": "string", "description": "Operation.", "enum": ["create_symlink", "repair_symlink", "remove_symlink", "skip_conflict"] },
+              "skillName": { "type": "string", "description": "Skill name.", "minLength": 1, "maxLength": 200 },
+              "linkPath": { "type": "string", "description": "Symlink path.", "minLength": 1, "maxLength": 1000 },
+              "targetPath": { "type": "string", "description": "Target path.", "maxLength": 1000 },
+              "reason": { "type": "string", "description": "Reason.", "maxLength": 500 }
+            },
+            "required": ["op", "skillName", "linkPath", "targetPath", "reason"],
+            "additionalProperties": false
+          }
+        },
+        "recentLogs": {
+          "type": "array",
+          "description": "Last 50 audit log entries.",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "description": "Single log entry.",
+            "properties": {
+              "timestamp": { "type": "integer", "description": "Timestamp.", "minimum": 0 },
+              "level": { "type": "string", "description": "Level.", "enum": ["info", "warn", "error"] },
+              "message": { "type": "string", "description": "Message.", "maxLength": 1000 }
+            },
+            "required": ["timestamp", "level", "message"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["profile", "initialized", "activeAgents", "config", "roots", "summary", "skills", "previewActions", "recentLogs"],
+      "additionalProperties": false
+    },
+    "setScopeInput": {
+      "type": "object",
+      "description": "Input to assign a skill scope.",
+      "properties": {
+        "name": { "type": "string", "description": "Skill name.", "minLength": 1, "maxLength": 200 },
+        "scope": { "type": "string", "description": "Target scope.", "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"] },
+        "applyNow": { "type": "boolean", "description": "Apply symlink changes immediately (default true)." },
+        "force": { "type": "boolean", "description": "Allow taking over a managed shared symlink currently owned by another Hermes profile (default false)." }
+      },
+      "required": ["name", "scope"],
+      "additionalProperties": false
+    },
+    "batchSetScopeInput": {
+      "type": "object",
+      "description": "Input to assign a scope to multiple skills in one batch.",
+      "properties": {
+        "names": {
+          "type": "array",
+          "description": "Skill names to update.",
+          "maxItems": 500,
+          "items": { "type": "string", "description": "Skill name.", "minLength": 1, "maxLength": 200 }
+        },
+        "scope": { "type": "string", "description": "Target scope.", "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"] },
+        "applyNow": { "type": "boolean", "description": "Apply symlink changes immediately (default true)." }
+      },
+      "required": ["names", "scope"],
+      "additionalProperties": false
+    },
+    "approvePendingInput": {
+      "type": "object",
+      "description": "Approve a pending skill in the review queue.",
+      "properties": {
+        "name": { "type": "string", "description": "Skill name.", "minLength": 1, "maxLength": 200 },
+        "scope": { "type": "string", "description": "Optional override scope.", "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"] }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "reconcileInput": {
+      "type": "object",
+      "description": "Parameters for scan/reconcile.",
+      "properties": {
+        "dryRun": { "type": "boolean", "description": "Preview only without mutating disk." },
+        "reclassify": { "type": "boolean", "description": "Re-evaluate non-manual, non-baseline skills." },
+        "initializeBaseline": { "type": "boolean", "description": "Confirm initial baseline migration on first run." }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "toolListInput": {
+      "type": "object",
+      "description": "Filter parameters for MCP list tool.",
+      "properties": {
+        "scope": { "type": "string", "description": "Filter by scope.", "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"] },
+        "status": { "type": "string", "description": "Filter by status.", "enum": ["synced", "drift", "pending", "broken", "conflict"] },
+        "query": { "type": "string", "description": "Substring search.", "maxLength": 200 }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "toolListOutput": {
+      "type": "object",
+      "description": "Compact list output for MCP tool.",
+      "properties": {
+        "profile": { "type": "string", "description": "Active Studio/Hermes profile.", "minLength": 1, "maxLength": 100 },
+        "initialized": { "type": "boolean", "description": "Initialized state." },
+        "total": { "type": "integer", "description": "Matched count.", "minimum": 0 },
+        "skills": {
+          "type": "array",
+          "description": "Matched skills.",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "description": "Skill summary.",
+            "properties": {
+              "name": { "type": "string", "description": "Name.", "minLength": 1, "maxLength": 200 },
+              "effectiveScope": { "type": "string", "description": "Scope.", "enum": ["shared", "hermes", "agy", "codex", "claude", "cursor", "opencode", "ignore"] },
+              "classificationSource": { "type": "string", "description": "Origin.", "enum": ["manual", "frontmatter", "baseline", "rule", "llm", "unclassified"] },
+              "status": { "type": "string", "description": "Status.", "enum": ["synced", "drift", "pending", "broken", "conflict"] },
+              "sourcePath": { "type": "string", "description": "Source path.", "maxLength": 1000 },
+              "reason": { "type": "string", "description": "Reason.", "maxLength": 500 }
+            },
+            "required": ["name", "effectiveScope", "classificationSource", "status", "sourcePath", "reason"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["profile", "initialized", "total", "skills"],
+      "additionalProperties": false
+    },
+    "commandArgs": { "type": "string", "description": "Raw command arguments.", "maxLength": 1000 },
+    "commandResult": {
+      "type": "object",
+      "description": "Chat command result.",
+      "properties": {
+        "ok": { "type": "boolean", "description": "Success flag." },
+        "message": { "type": "string", "description": "User-facing output.", "maxLength": 4000 }
+      },
+      "required": ["ok", "message"],
+      "additionalProperties": false
+    },
+    "statusEvent": {
+      "type": "object",
+      "description": "Plugin broadcast event when skill state updates.",
+      "properties": {
+        "reason": { "type": "string", "description": "Trigger source.", "minLength": 1, "maxLength": 100 },
+        "timestamp": { "type": "integer", "description": "Unix ms timestamp.", "minimum": 0 },
+        "pendingCount": { "type": "integer", "description": "Pending review count.", "minimum": 0 },
+        "driftCount": { "type": "integer", "description": "Drift count.", "minimum": 0 },
+        "brokenCount": { "type": "integer", "description": "Broken link count.", "minimum": 0 }
+      },
+      "required": ["reason", "timestamp", "pendingCount", "driftCount", "brokenCount"],
+      "additionalProperties": false
+    }
+  },
+  "rpc": {
+    "get-dashboard": { "description": "Read-only scan returning dashboard snapshot and preview actions.", "input": "empty", "output": "dashboardSnapshot" },
+    "save-config": { "description": "Validate and persist global routing configuration.", "input": "routerConfig", "output": "okResult" },
+    "scan-preview": { "description": "Run a read-only dry-run scan.", "input": "reconcileInput", "output": "reconcileReport" },
+    "reconcile-now": { "description": "Classify skills and apply safe symlink reconciliation.", "input": "reconcileInput", "output": "reconcileReport" },
+    "set-scope": { "description": "Manually set a single skill scope and optionally apply symlinks.", "input": "setScopeInput", "output": "reconcileReport" },
+    "batch-set-scope": { "description": "Manually set a scope for multiple skills in one operation.", "input": "batchSetScopeInput", "output": "reconcileReport" },
+    "approve-pending": { "description": "Approve a skill in the pending review queue.", "input": "approvePendingInput", "output": "reconcileReport" }
+  },
+  "tools": {
+    "list": { "description": "List skills, scopes, and sync status.", "input": "toolListInput", "output": "toolListOutput" },
+    "scan": { "description": "Dry-run scan of all skill roots.", "input": "reconcileInput", "output": "reconcileReport" },
+    "set_scope": { "description": "Set scope for a skill.", "input": "setScopeInput", "output": "reconcileReport" },
+    "reconcile": { "description": "Classify and reconcile symlinks.", "input": "reconcileInput", "output": "reconcileReport" }
+  },
+  "commands": {
+    "status": { "description": "Show multi-agent skill counts and health summary.", "input": "commandArgs", "output": "commandResult" },
+    "sync": { "description": "Synchronize skills (/skill-router:sync [dry-run|init]).", "input": "commandArgs", "output": "commandResult" },
+    "set": { "description": "Set skill scope (/skill-router:set <name> <scope>).", "input": "commandArgs", "output": "commandResult" }
+  },
+  "actions": {
+    "reconcile": { "description": "Scheduled or workflow-triggered skill reconciliation.", "input": "reconcileInput", "output": "reconcileReport" }
+  },
+  "events": {
+    "skills.updated": { "description": "Broadcast when skills or config change.", "model": "statusEvent", "audience": "plugin" }
+  },
+  "storage": {
+    "config": { "description": "Global Skill Router configuration.", "model": "routerConfig", "version": 1, "scope": "ctx.state.plugin" },
+    "state": { "description": "Global Skill Router baseline, overrides, pending queue, LLM cache, and managed symlink list.", "model": "routerState", "version": 1, "scope": "ctx.state.plugin" }
+  },
+  "checkpoints": {}
+}

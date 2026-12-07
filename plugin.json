@@ -1,0 +1,140 @@
+{
+  "id": "skill-router",
+  "name": "Skill Router",
+  "description": "Manage and synchronize shared vs agent-specific skills across Hermes, Antigravity, Codex, Claude Code, Cursor, and OpenCode.",
+  "i18n": {
+    "en": {
+      "name": "Skill Router",
+      "description": "Manage and synchronize shared vs agent-specific skills across Hermes, Antigravity, Codex, Claude Code, Cursor, and OpenCode.",
+      "views": {
+        "settings": "Skill Router"
+      }
+    },
+    "zh": {
+      "name": "技能分流",
+      "description": "基于 Hermes Skills 统一管理并同步多 Agent（Hermes、Antigravity、Codex、Claude Code、Cursor、OpenCode）的共享与专属技能。",
+      "views": {
+        "settings": "技能分流"
+      }
+    },
+    "zh-TW": {
+      "name": "技能分流",
+      "description": "基於 Hermes Skills 統一管理並同步多 Agent 的共享與專屬技能軟連結。",
+      "views": {
+        "settings": "技能分流"
+      }
+    },
+    "ja": {
+      "name": "スキルルーター",
+      "description": "Hermes Skills を基準に、複数エージェント間の共有スキルと専用スキルを自動分類・同期します。",
+      "views": {
+        "settings": "スキルルーター"
+      }
+    },
+    "ko": {
+      "name": "스킬 라우터",
+      "description": "Hermes Skills를 기준으로 여러 에이전트 간 공유 스킬과 전용 스킬을 자동 분류하고 동기화합니다.",
+      "views": {
+        "settings": "스킬 라우터"
+      }
+    },
+    "fr": {
+      "name": "Routeur de compétences",
+      "description": "Gérez et synchronisez les compétences partagées et dédiées entre Hermes, Antigravity, Codex, Claude Code, Cursor et OpenCode.",
+      "views": {
+        "settings": "Routeur de compétences"
+      }
+    },
+    "es": {
+      "name": "Enrutador de habilidades",
+      "description": "Administra y sincroniza habilidades compartidas y dedicadas entre Hermes, Antigravity, Codex, Claude Code, Cursor y OpenCode.",
+      "views": {
+        "settings": "Enrutador de habilidades"
+      }
+    },
+    "de": {
+      "name": "Skill-Router",
+      "description": "Verwalten und synchronisieren Sie gemeinsame und agentspezifische Skills für Hermes, Antigravity, Codex, Claude Code, Cursor und OpenCode.",
+      "views": {
+        "settings": "Skill-Router"
+      }
+    },
+    "pt": {
+      "name": "Roteador de habilidades",
+      "description": "Gerencie e sincronize habilidades compartilhadas e dedicadas entre Hermes, Antigravity, Codex, Claude Code, Cursor e OpenCode.",
+      "views": {
+        "settings": "Roteador de habilidades"
+      }
+    },
+    "ru": {
+      "name": "Маршрутизатор навыков",
+      "description": "Управление и синхронизация общих и выделенных навыков между Hermes, Antigravity, Codex, Claude Code, Cursor и OpenCode.",
+      "views": {
+        "settings": "Маршрутизатор навыков"
+      }
+    },
+    "ar": {
+      "name": "موجّه المهارات",
+      "description": "إدارة ومزامنة المهارات المشتركة والمخصصة عبر Hermes وAntigravity وCodex وClaude Code وCursor وOpenCode.",
+      "views": {
+        "settings": "موجّه المهارات"
+      }
+    },
+    "tr": {
+      "name": "Yetenek Yönlendirici",
+      "description": "Hermes, Antigravity, Codex, Claude Code, Cursor ve OpenCode arasında ortak ve ajana özel yetenekleri yönetin ve eşitleyin.",
+      "views": {
+        "settings": "Yetenek Yönlendirici"
+      }
+    }
+  },
+  "version": "1.1.0",
+  "apiVersion": 1,
+  "author": {
+    "name": "suiducrossing",
+    "url": "https://github.com/suiducrossing"
+  },
+  "repository": "https://github.com/suiducrossing/ekko-studio-plugin-skill-router",
+  "homepage": "https://github.com/suiducrossing/ekko-studio-plugin-skill-router#readme",
+  "documentation": "https://github.com/suiducrossing/ekko-studio-plugin-skill-router#readme",
+  "issues": "https://github.com/suiducrossing/ekko-studio-plugin-skill-router/issues",
+  "changelog": "https://github.com/suiducrossing/ekko-studio-plugin-skill-router/releases",
+  "license": "MIT",
+  "keywords": [
+    "ekko-studio",
+    "skills",
+    "hermes",
+    "antigravity",
+    "codex",
+    "claude-code",
+    "cursor",
+    "opencode"
+  ],
+  "icon": "assets/icon.png",
+  "server": "server.mjs",
+  "client": "client.mjs",
+  "permissions": [
+    "ui",
+    "api.read",
+    "api.write",
+    "tools",
+    "commands",
+    "events",
+    "automation"
+  ],
+  "views": [
+    {
+      "id": "settings",
+      "title": "Skill Router",
+      "slot": "page"
+    }
+  ],
+  "navigation": {
+    "main": [
+      {
+        "viewId": "settings",
+        "icon": "skills"
+      }
+    ]
+  }
+}

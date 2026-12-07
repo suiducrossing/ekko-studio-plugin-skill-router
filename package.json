@@ -1,0 +1,25 @@
+{
+  "name": "studio-plugin-skill-router",
+  "version": "1.1.0",
+  "type": "module",
+  "private": false,
+  "description": "Cross-agent skill router for Ekko Studio: manage shared and agent-specific skills across Hermes, Antigravity, Codex, Claude Code, Cursor, and OpenCode.",
+  "license": "MIT",
+  "author": {
+    "name": "suiducrossing",
+    "url": "https://github.com/suiducrossing"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/suiducrossing/ekko-studio-plugin-skill-router.git"
+  },
+  "scripts": {
+    "dev": "ekko-studio plugins dev .",
+    "harness:check": "node scripts/plugin-harness.mjs check",
+    "test": "node --test tests/*.test.mjs",
+    "prepack": "npm run harness:check && npm test && npm run build --if-present && npm run harness:check"
+  },
+  "devDependencies": {
+    "@ekko-studio/plugin-sdk": "file:./sdk"
+  }
+}
